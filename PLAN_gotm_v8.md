@@ -63,7 +63,7 @@ What is worth doing is using GOTM's Python package.
 *Done 2026-12-28 (commit on `feature/gotm-v8`): the example updated with
 `gotm-py update --gotm gotm` (note: `eq_state/method: jackett` became
 `equation_of_state/method: full_teos-10`, GOTM's mapping), `check_config_version`,
-README, CI (one Python, 3.12; GOTM `d6ce324b` installed with pip; the private
+README, CI (one Python, 3.12; GOTM `6655aae6` installed with pip; the private
 gotm-model/gotm-v8 needs the secret `GOTM_V8_KEY`, without it the examples are skipped;
 `optimize_gotm.py --maxgen 2`), Python >= 3.10. The three examples run on orca with the
 full-year setup.*
