@@ -1,8 +1,9 @@
 # Plan: parsac with GOTM pre-v8
 
 *Branch `feature/gotm-v8` of bolding/parsac (forked from BoldingBruggeman/parsac),
-2026-12-28; revised for GOTM pre-v8 `67c366aa` the same day. Plan only: no code changed
-yet.*
+2026-12-28; revised for GOTM pre-v8 `67c366aa` the same day, and again for GOTM's
+TODO 155 (exact restarts) and TODO 156 (configuration per column), merged into pre-v8
+(`2f176320`). Plan only: no code changed yet.*
 
 parsac drives GOTM through files: per run it copies the setup into a work folder, writes
 the parameter values into `gotm.yaml`, starts the Fortran executable (`gotm`, in a
@@ -41,6 +42,16 @@ installed editable), with a copy of `examples/` (`/archive/kb/tmp/parsac-v8`):
   (a model parameter, shared by the columns of a process). Two columns that differ in
   `surface/u10/scale_factor` (an input setting) run together, each writing its own
   restart file (`restart_out`).
+
+- On `2f176320` (`/archive/kb/tmp/parsac-v8/v156`, nns example, one month): three
+  parameter sets (`k_min` 1e-6/1e-8/1e-5 with different wind `scale_factor`s) in one
+  `gotm.Columns(base, overrides=..., members_file="members.nc")` give bit for bit the
+  results of single `gotm.Simulation`s of `gotm.config_for(base, overrides)`. One member
+  rerun with `gotm.Columns.from_members("members.nc", ids=[...])` in a fresh folder is the
+  same. A different `turbulence/turb_method` is refused with `gotm.SharedSettingError`
+  (`.paths == ['turbulence/turb_method']`). A restart chain per column (15 + 16 days) is
+  bit for bit the 31-day run (temperature and salinity). A restart of the wrong time
+  stops the run (a Fortran error, which ends the process).
 
 So parsac works with pre-v8 as it is. What is needed is updated examples, docs and CI.
 What is worth doing is using GOTM's Python package.
@@ -81,7 +92,9 @@ in one argument (e.g. `parsac.job.gotm.Simulation(setup, backend="python")`):
   them. First stage: keep the NetCDF output and parsac's `OutputExtractor` unchanged.
 - **Restart chains** (`args_per_run`): consecutive `Simulation`s in the worker, each
   with `restart_in` (the previous one's file) and `restart_out`, named by the run's id
-  (see 4). No copying of `restart.nc` into work folders.
+  (see 4). No copying of `restart.nc` into work folders. Since TODO 155 the chain is
+  bit for bit one continuous run, and GOTM refuses a restart whose time is not
+  `time: start`.
 - **A run after a run in the same process:** parsac's workers live for the whole
   experiment, and since `67c366aa` that is safe: a run after other runs is bit for bit
   the fresh run (checked, see above). So the runner keeps its worker; no fresh process
@@ -93,23 +106,43 @@ in one argument (e.g. `parsac.job.gotm.Simulation(setup, backend="python")`):
 - **Benchmark:** the nns example, executable against in-process, per run and per
   experiment.
 
-### 3. Many parameter sets in one process (when GOTM allows it)
+### 3. Many parameter sets in one process (GOTM's TODO 156)
 
-`gotm.Columns` steps many columns together in one process (bit-identical to single
-runs). Columns may differ in their location, initial profiles and **input settings**
-(file, `constant_value`, `scale_factor`, `offset`), not in model parameters. So:
+`gotm.Columns` steps many columns together in one process, each bit-identical to a
+single run. Since TODO 156 the columns may differ in model parameters too: turbulence
+(`turbulence/turb_param/` with `k_min`, `generic/`, `keps/`, `kw/`, coefficients of
+`my`, `scnd`, `iw`), mean flow (`bottom/h0b`, `surface/roughness/*`,
+`physical_constants/avmol*`, ...), equation of state (`rho0`, `linear/*`) and air-sea
+(`surface/fluxes/cd_momentum`, `ch_sensible`, `ce_latent`, heights,
+`surface/albedo/constant_value`), as well as input settings and files. Methods, grid and
+time stay shared. That is everything the examples vary.
 
-- parameter sets that differ only in input settings (the examples' wind
-  `scale_factor`s) can already run as columns of one `gotm.Columns`, one evaluation per
-  column;
-- parameter sets that differ in model parameters (`k_min`) cannot (checked on
-  `67c366aa`): such parameters are single Fortran module variables. Making them per
-  column (a parameter record per column, passed to the column's step as the state is now)
-  is a question for GOTM; until then they run one after the other in the worker.
+GOTM's API is the shape parsac already has: parsac's `name2value` is
+`{"gotm(setup):gotm.yaml:<path>": value}`, and GOTM takes `{"gotm.yaml:<path>": value}`
+(the prefix is accepted):
 
-A runner option groups the pending evaluations of a generation (optimisation) or a
-sample (sensitivity) into batches of columns. This needs parsac's pool to hand a worker
-several evaluations at once.
+```python
+cols = gotm.Columns(base, overrides=[{path: value, ...} for each evaluation],
+                    output_ids=[f"_{id}" for id in ids], members_file="members.nc")
+```
+
+- A runner option groups the pending evaluations of a generation (optimisation) or a
+  sample (sensitivity) into batches of columns. This needs parsac's pool to hand a
+  worker several evaluations at once (a `batch_eval` that submits chunks).
+- **Fallback:** a batch refused with `gotm.SharedSettingError` (e.g. a parameter that
+  switches a method) runs its evaluations one by one; `.paths` names the settings.
+  `fabm.yaml:` parameters raise `NotImplementedError` in GOTM for now (and FABM is not
+  in `gotm.Columns` yet): such jobs stay on single runs, or on the executable road.
+- **Reproducible members:** the members file stores the base YAML and the GOTM version
+  once, and each evaluation's varied settings under its id. Today parsac's database keeps
+  only the parameter values and a pickled `Simulation` with a relative setup path: no
+  YAML, no GOTM version, and row ids in completion order. parsac adds a `member_id`
+  column (also on the executable road), equal to the GOTM id, and stores the members
+  file's path in its `config` table. `gotm.member_config(file, id)` /
+  `gotm.Columns.from_members(file, ids=[id])` then rerun any evaluation, e.g. the best
+  of an optimisation.
+- **Results:** each column writes its own output (`output_id`), so `OutputExtractor`
+  works per evaluation as now.
 
 ### 4. Large ensembles and restart files
 
@@ -120,11 +153,10 @@ Together with gotm-ensemble's plan (`docs/plan_dispatch.md` in bolding/gotm-ense
   need groups of processes per evaluation (couplerkit's task farm, planned there);
 - every run gets an id that names its output and restart files (ensemble, member,
   cycle), for restart chains across jobs and for ensemble forecasting. GOTM has what is
-  needed since `67c366aa`: `output_id`, `restart_in`, `restart_out` (per column in
-  `gotm.Columns`; `--restart_in/--restart_out` on the executable road). GOTM's TODO 155
-  (some setups not continuing exactly, e.g. nns_annual with temperature ~2e-5; `int_*`
-  from zero after a restart; the restart's time not checked) matters for restart
-  chains.
+  needed: `output_id`, `restart_in`, `restart_out` (per column in `gotm.Columns`;
+  `--restart_in/--restart_out` on the executable road), exact continuation (TODO 155),
+  and the members file with the configuration under the same id (TODO 156). Restart
+  files written before TODO 155 do not continue exactly: chains start fresh.
 
 ### 5. Upstream
 
