@@ -1,7 +1,8 @@
 # Plan: parsac with GOTM pre-v8
 
 *Branch `feature/gotm-v8` of bolding/parsac (forked from BoldingBruggeman/parsac),
-2026-12-28. Plan only: no code changed yet.*
+2026-12-28; revised for GOTM pre-v8 `67c366aa` the same day. Plan only: no code changed
+yet.*
 
 parsac drives GOTM through files: per run it copies the setup into a work folder, writes
 the parameter values into `gotm.yaml`, starts the Fortran executable (`gotm`, in a
@@ -12,7 +13,7 @@ development is now. It has the same `gotm` executable, plus a Python package (`g
 that runs simulations in-process: `gotm.Simulation`, `gotm.Columns` (many columns in
 one process), `gotm.Ensemble`.
 
-## What was tried (pre-v8 `3d6844bb`)
+## What was tried (pre-v8 `3d6844bb`, repeated on `67c366aa`)
 
 In a venv on top of the `gotm` conda environment (scipy, SALib, tqdm added; parsac
 installed editable), with a copy of `examples/` (`/archive/kb/tmp/parsac-v8`):
@@ -33,6 +34,13 @@ installed editable), with a copy of `examples/` (`/archive/kb/tmp/parsac-v8`):
 - One model run of the example takes 0.4 s. 28 runs on 20 workers take 10 s: copying the
   setup, writing YAML, starting the executable and reading NetCDF cost more than the
   model here.
+
+- On `67c366aa` (`/archive/kb/tmp/parsac-v8/reuse`): in one process, runs with
+  `k_min` 1e-6, 1e-8, 1e-6 one after the other give bit for bit the results of each run
+  in a fresh process. `gotm.Columns` still refuses columns that differ in `k_min`
+  (a model parameter, shared by the columns of a process). Two columns that differ in
+  `surface/u10/scale_factor` (an input setting) run together, each writing its own
+  restart file (`restart_out`).
 
 So parsac works with pre-v8 as it is. What is needed is updated examples, docs and CI.
 What is worth doing is using GOTM's Python package.
@@ -71,15 +79,17 @@ in one argument (e.g. `parsac.job.gotm.Simulation(setup, backend="python")`):
 - **Results without NetCDF (second stage):** a component that records the requested
   expressions at the observation times while the model runs, and `collect` that returns
   them. First stage: keep the NetCDF output and parsac's `OutputExtractor` unchanged.
-- **Restart chains** (`args_per_run`): consecutive `Simulation`s in the worker, the
-  restart of each named by the run (see 4).
-- **A run after a run in the same process.** parsac's workers live for the whole
-  experiment. GOTM's package allows one simulation at a time per process. Whether a
-  run after other runs is bit for bit the fresh run must be tested (GOTM keeps state in
-  Fortran module variables; turbulence is free of them since `3d6844bb`, the mean flow
-  is being changed now). Until that holds, the runner starts a fresh worker per run (as
-  `gotm.Ensemble` does: `max_tasks_per_child=1`), which keeps most of the gain (no setup
-  copy, no YAML, no NetCDF read).
+- **Restart chains** (`args_per_run`): consecutive `Simulation`s in the worker, each
+  with `restart_in` (the previous one's file) and `restart_out`, named by the run's id
+  (see 4). No copying of `restart.nc` into work folders.
+- **A run after a run in the same process:** parsac's workers live for the whole
+  experiment, and since `67c366aa` that is safe: a run after other runs is bit for bit
+  the fresh run (checked, see above). So the runner keeps its worker; no fresh process
+  per run.
+- **Errors:** a GOTM error (Fortran `stop`) ends the worker process. With the
+  `ProcessPoolExecutor` parsac then gets `BrokenProcessPool`; with MPI the job ends.
+  The runner records the failing parameter set before the run (in parsac's database), so
+  a rerun can skip it. An option runs each evaluation in a child process for isolation.
 - **Benchmark:** the nns example, executable against in-process, per run and per
   experiment.
 
@@ -92,8 +102,10 @@ runs). Columns may differ in their location, initial profiles and **input settin
 - parameter sets that differ only in input settings (the examples' wind
   `scale_factor`s) can already run as columns of one `gotm.Columns`, one evaluation per
   column;
-- parameter sets that differ in model parameters (`k_min`) cannot, until GOTM makes such
-  parameters per column. After the mean-flow work this is a question for GOTM.
+- parameter sets that differ in model parameters (`k_min`) cannot (checked on
+  `67c366aa`): such parameters are single Fortran module variables. Making them per
+  column (a parameter record per column, passed to the column's step as the state is now)
+  is a question for GOTM; until then they run one after the other in the worker.
 
 A runner option groups the pending evaluations of a generation (optimisation) or a
 sample (sensitivity) into batches of columns. This needs parsac's pool to hand a worker
@@ -107,9 +119,12 @@ Together with gotm-ensemble's plan (`docs/plan_dispatch.md` in bolding/gotm-ense
 - evaluations that need several MPI processes (a gotm-ensemble box run, a coupled run)
   need groups of processes per evaluation (couplerkit's task farm, planned there);
 - every run gets an id that names its output and restart files (ensemble, member,
-  cycle), for restart chains across jobs and for ensemble forecasting. GOTM writes
-  `restart<output_id>.nc` already; reading a named restart file needs a setting in
-  GOTM (requested).
+  cycle), for restart chains across jobs and for ensemble forecasting. GOTM has what is
+  needed since `67c366aa`: `output_id`, `restart_in`, `restart_out` (per column in
+  `gotm.Columns`; `--restart_in/--restart_out` on the executable road). GOTM's TODO 155
+  (some setups not continuing exactly, e.g. nns_annual with temperature ~2e-5; `int_*`
+  from zero after a restart; the restart's time not checked) matters for restart
+  chains.
 
 ### 5. Upstream
 
