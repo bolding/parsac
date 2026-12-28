@@ -63,7 +63,7 @@ What is worth doing is using GOTM's Python package.
 *Done 2026-12-28 (commit on `feature/gotm-v8`): the example updated with
 `gotm-py update --gotm gotm` (note: `eq_state/method: jackett` became
 `equation_of_state/method: full_teos-10`, GOTM's mapping), `check_config_version`,
-README, CI (one Python, 3.12; GOTM `2f176320` installed with pip; the private
+README, CI (one Python, 3.12; GOTM `c702bb0b` installed with pip; the private
 gotm-model/gotm-v8 needs the secret `GOTM_V8_KEY`, without it the examples are skipped;
 `optimize_gotm.py --maxgen 2`), Python >= 3.10. The three examples run on orca with the
 full-year setup.*
@@ -84,6 +84,25 @@ full-year setup.*
    and parsac's `requires-python` start at 3.10 (now 3.9).
 
 ### 2. An in-process GOTM runner (the main gain)
+
+**Speed, measured (orca, 20 cores, GOTM `2f176320`; `/archive/kb/tmp/parsac-v8/bench`):**
+the nns example over one year, 100 parameter sets (`k_min`, wind scale factors) on 20
+workers, and 5 on 1 worker. The results are the same, bit for bit, on all roads.
+
+| road | 100 sets, 20 workers | per run, 1 worker |
+|---|---|---|
+| parsac today (copy setup, write YAML, `gotm` executable, read NetCDF) | 53 s | 6.0 s |
+| in-process `gotm.Simulation`, GOTM's Fortran I/O | 34 s | 4.6 s |
+| in-process `gotm.Simulation`, Python I/O (`python_io=True`) | 97 s | 11.5 s |
+| batched `gotm.Columns` (needs Python I/O) | 101 s | 11.5 s |
+
+- The in-process runner saves about 1.4 s per run (copying the setup, starting the
+  executable): 1.3× on one worker, 1.6× on 20. More for short runs: one month, 4 sets on
+  2 workers, 5.4 s against 1.1 s.
+- GOTM's Python I/O costs 2.5× the Fortran I/O for this setup. `gotm.Columns` needs it,
+  so batching is slower than single runs here; stepping columns together gains nothing
+  in compute for a 1-D setup. So step 2 uses Fortran I/O (`python_io=False`), and step 3
+  waits until Python I/O is faster (asked of GOTM) or a member's cost is not in I/O.
 
 A runner on GOTM's Python package beside the executable one, with the same interface
 (`get_parameter`, `request_comparison`, `record_output`), so that a run script changes
