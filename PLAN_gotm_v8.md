@@ -53,7 +53,8 @@ What is worth doing is using GOTM's Python package.
    `gotm-py update`.
 4. CI (`.github/workflows/test.yml`): build GOTM pre-v8 instead of v6.0. Pin a commit:
    pre-v8 is rebuilt from time to time, which would otherwise break CI. The examples run
-   as now. GOTM's package needs Python ≥ 3.10 (to check); the matrix starts at 3.9.
+   as now. GOTM's package needs Python ≥ 3.10 (its `requires-python`), so the matrix
+   and parsac's `requires-python` start at 3.10 (now 3.9).
 
 ### 2. An in-process GOTM runner (the main gain)
 
@@ -115,12 +116,16 @@ Together with gotm-ensemble's plan (`docs/plan_dispatch.md` in bolding/gotm-ense
 The changes of steps 1-2 would also suit BoldingBruggeman/parsac. Whether and when to
 open a pull request there is KB's decision (with Jorn Bruggeman, parsac's author).
 
-## Open questions
+## Decisions (KB, 2026-12-28)
 
-- Keep GOTM v6 working? The executable road works with any GOTM. Only the examples'
-  configuration and CI choose a version. Proposal: pre-v8 only, with v6 users pointed at
-  `gotm-py update`.
-- CI: build GOTM with CMake (the executable alone), or `pip install` GOTM's package (it
-  also gives the executable, but needs setupkit from GitHub)?
-- The in-process runner: in `parsac.job.gotm` (a backend argument) or a module of its
-  own (`parsac.job.gotm_python`)?
+- **GOTM pre-v8 only.** v6 users are pointed at `gotm-py update` for their setups.
+- **CI installs GOTM's Python package with pip** (from the pre-v8 clone, at a pinned
+  commit). It gives the executable as well, so the examples on the executable road run
+  as now. The in-process runner of step 2 needs the package anyway, so one install
+  tests both roads. pip fetches setupkit (pinned in GOTM's dependencies) and CMake
+  fetches vertical-grids from GitHub by themselves. A CMake build would give only the
+  executable.
+- **The in-process runner is an option of the existing GOTM job:**
+  `parsac.job.gotm.Simulation(setup, backend="python")` (default `"executable"`). Run
+  scripts change in one argument, and the code for parameters, observations and
+  output stays shared.
