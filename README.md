@@ -41,8 +41,30 @@ python -m pip install .
 Reference documentation is available at https://parsac.readthedocs.io/
 
 Examples are included in the `examples` subdirectory.
-Those using the General Ocean Turbulence Model (GOTM) are designed
-to work with [its latest stable release, v6.0](https://github.com/gotm-model/code/tree/v6.0).
+Those using the General Ocean Turbulence Model (GOTM) need GOTM pre-v8
+(branch `pre-v8` of gotm-model/gotm-v8, the development towards GOTM 8; tested with
+commit `2f176320`). It is installed as a Python package that includes the `gotm`
+executable (Python 3.10 or later; gfortran, CMake and NetCDF-Fortran are needed to build it):
+
+```
+git clone --recursive -b pre-v8 https://github.com/gotm-model/gotm-v8.git
+conda install -c conda-forge gfortran cmake ninja netcdf-fortran
+python -m pip install ./gotm-v8
+```
+
+pip fetches GOTM's dependency `setupkit` and the build fetches the add-on
+`vertical-grids`, both from GitHub. For the executable alone, GOTM can also be built
+with CMake.
+
+GOTM setups made for older GOTM versions (configuration version 6, e.g. for GOTM 6.0)
+are refused by parsac before any run starts. Update them with GOTM's Python package:
+
+```
+gotm-py update --gotm gotm gotm.yaml
+```
+
+This moves renamed settings (e.g. `eq_state` to `equation_of_state`) and, with
+`--gotm gotm`, adds GOTM's comments and default values.
 
 To view optimization results during or after optimization, you currently can use the following:
 

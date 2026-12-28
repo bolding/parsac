@@ -267,6 +267,27 @@ class OutputExtractor:
         return model_vals
 
 
+#: The GOTM configuration version parsac's GOTM job supports (GOTM pre-v8 and later).
+CONFIG_VERSION = 7
+
+
+def check_config_version(path: Union[os.PathLike[str], str]) -> None:
+    """Raise an exception if the GOTM configuration file ``path`` is older than
+    :data:`CONFIG_VERSION`, before any run starts. Such files are updated with
+    ``gotm-py update <FILE>`` (GOTM's Python package)."""
+    path = Path(path)
+    if not path.is_file():
+        raise Exception(f"GOTM configuration {path} not found.")
+    version = util.YAMLFile(path).get("version", None)
+    if version is None or int(version) < CONFIG_VERSION:
+        found = "has no version" if version is None else f"has version {version}"
+        raise Exception(
+            f"GOTM configuration {path} {found}; parsac needs version"
+            f" {CONFIG_VERSION} or later (GOTM pre-v8). Update it with:"
+            f" gotm-py update --gotm gotm {path}"
+        )
+
+
 class Simulation(core.Runner):
     """A simulation with GOTM (General Ocean Turbulence Model).
 
@@ -350,6 +371,9 @@ class Simulation(core.Runner):
                 if not fn.startswith("-"):
                     return fn
             return "gotm.yaml"
+
+        for run_args in self.run_args:
+            check_config_version(setup_dir / _get_gotm_yaml(run_args))
 
         gotm_yaml = util.YAMLFile(setup_dir / _get_gotm_yaml(self.run_args[0]))
         self.load_restart = gotm_yaml.get("restart/load", False)

@@ -60,6 +60,14 @@ What is worth doing is using GOTM's Python package.
 
 ### 1. parsac on pre-v8, the executable road (small)
 
+*Done 2026-12-28 (commit on `feature/gotm-v8`): the example updated with
+`gotm-py update --gotm gotm` (note: `eq_state/method: jackett` became
+`equation_of_state/method: full_teos-10`, GOTM's mapping), `check_config_version`,
+README, CI (one Python, 3.12; GOTM `2f176320` installed with pip; the private
+gotm-model/gotm-v8 needs the secret `GOTM_V8_KEY`, without it the examples are skipped;
+`optimize_gotm.py --maxgen 2`), Python >= 3.10. The three examples run on orca with the
+full-year setup.*
+
 1. `examples/nns_annual/gotm.yaml` updated to version 7 (`gotm-py update`; keep the
    comments GOTM writes with `--gotm gotm`).
 2. A clear error for an old configuration: parsac reads `gotm.yaml` already (start,

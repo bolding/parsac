@@ -1,8 +1,19 @@
+import argparse
+
 import parsac.job.gotm
 import parsac.optimize
 from parsac.util import TextFormat
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--maxgen",
+        type=int,
+        default=500,
+        help="maximum number of generations (e.g. a few for a quick test)",
+    )
+    args = parser.parse_args()
+
     experiment = parsac.optimize.Optimization()
 
     sim = parsac.job.gotm.Simulation("./nns_annual", executable="gotm")
@@ -23,4 +34,4 @@ if __name__ == "__main__":
         )
     )
 
-    p = experiment.run(reltol=0.00001)
+    p = experiment.run(reltol=0.00001, maxgen=args.maxgen)

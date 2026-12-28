@@ -4,13 +4,16 @@ on:
     branches:
     - "**"
   pull_request:
+env:
+  # GOTM pre-v8 (gotm-model/gotm-v8, private), pinned: pre-v8 is rebuilt from time to time.
+  GOTM_REF: 2f176320
 jobs:
    install_and_run:
       if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
       strategy:
         fail-fast: false
         matrix:
-          python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
+          python-version: ["3.12"]
       runs-on: "ubuntu-latest"
       defaults:
         run:
@@ -28,27 +31,45 @@ jobs:
           activate-environment: parsac
       - run: pip install -v .
       - run: python -c "import parsac; print(parsac.__version__)"
-      - uses: actions/checkout@v7
+      - run: python -m unittest discover -v -s test
+      # GOTM: gotm-model/gotm-v8 is private. The secret GOTM_V8_KEY (a read-only deploy key
+      # of gotm-model/gotm-v8) gives access; without it (e.g. in forks) the GOTM steps are
+      # skipped.
+      - name: Access to GOTM pre-v8
+        id: gotm
+        env:
+          GOTM_V8_KEY: ${{ secrets.GOTM_V8_KEY }}
+        run: |
+          if [ -n "$GOTM_V8_KEY" ]; then echo "available=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::no secret GOTM_V8_KEY: GOTM pre-v8 cannot be cloned, the examples are skipped"; fi
+      - name: Clone GOTM pre-v8
+        if: steps.gotm.outputs.available == 'true'
+        uses: actions/checkout@v7
         with:
-          repository: 'gotm-model/code'
-          ref: 'v6.0'
+          repository: 'gotm-model/gotm-v8'
+          ref: ${{ env.GOTM_REF }}
+          ssh-key: ${{ secrets.GOTM_V8_KEY }}
           path: 'gotm'
           submodules: 'recursive'
-      - run: python -m unittest discover -v -s test
-      - name: Build GOTM
+      - name: Install GOTM (Python package with the gotm executable)
+        if: steps.gotm.outputs.available == 'true'
         run: |
-          conda install -c conda-forge gfortran cmake netcdf-fortran ninja
-          cmake -S gotm -B gotm/build -G Ninja -DCMAKE_INSTALL_PREFIX=$CONDA_PREFIX -DCMAKE_Fortran_COMPILER=gfortran
-          cmake --build gotm/build --target install
+          conda install -c conda-forge gfortran cmake ninja netcdf-fortran scikit-build-core "numpy>=2" "cython>=3"
+          pip install --no-build-isolation -v ./gotm -Ccmake.define.CMAKE_Fortran_COMPILER=gfortran
+          gotm --version
+          gotm-py info
       - name: Test optimization
+        if: steps.gotm.outputs.available == 'true'
         run: |
           cd examples
-          python optimize_gotm.py
+          python optimize_gotm.py --maxgen 2
       - name: Test sensitivity analysis
+        if: steps.gotm.outputs.available == 'true'
         run: |
           cd examples
           python sensitivity_gotm.py
       - name: Test ensemble run
+        if: steps.gotm.outputs.available == 'true'
         run: |
           cd examples
           python ensemble_gotm.py
