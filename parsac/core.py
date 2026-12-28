@@ -27,10 +27,21 @@ import numpy as np
 import scipy.stats
 import tqdm
 
-try:
-    import mpi4py.futures
-except ImportError:
-    mpi4py = None
+# mpi4py is imported only for distributed runs (_import_mpi4py): importing mpi4py.MPI
+# initialises MPI, which costs seconds in every worker process of a local run.
+mpi4py: Any = None
+
+
+def _import_mpi4py() -> Any:
+    global mpi4py
+    if mpi4py is None:
+        try:
+            import mpi4py.futures as _futures  # noqa: F401
+            import mpi4py as _mpi4py
+        except ImportError:
+            return None
+        mpi4py = _mpi4py
+    return mpi4py
 
 from . import record
 
@@ -55,6 +66,14 @@ class Runner:
 
     def __call__(self, name2value: Mapping[str, float]) -> Mapping[str, Any]:
         raise NotImplementedError
+
+    def check(self, name2value: Mapping[str, float]) -> Optional[Mapping[str, Any]]:
+        """A quick check that the runner is configured correctly, run in the main process
+        before any evaluation: e.g. a short model run. It returns the same outputs as
+        a full evaluation would (names and types; the values may differ), or ``None`` if
+        the runner has no quick check (then a full evaluation runs first, alone). An
+        exception means the check failed; a full evaluation then confirms it."""
+        return None
 
     def on_start(self) -> None:
         self._final_work_dir = None
@@ -109,7 +128,7 @@ class RunnerPool:
                 )
             else:
                 logger.info("Running locally as MPI4PY_FUTURES_MAX_WORKERS is not set.")
-        if distributed and mpi4py is None:
+        if distributed and _import_mpi4py() is None:
             raise ImportError(
                 "mpi4py is not installed. Please install it to use distributed mode."
             )
@@ -195,6 +214,7 @@ class RunnerPool:
 
     @staticmethod
     def _get_worker_name() -> str:
+        _import_mpi4py()
         comm = mpi4py.futures.get_comm_workers()
         comm.Barrier()
         return mpi4py.MPI.Get_processor_name()
@@ -446,6 +466,7 @@ class Experiment:
         self.priors: list[Prior] = []
         self.global_transforms: list[Transform] = []
         self._config = dict(seed=ss.entropy, global_transforms=self.global_transforms)
+        self._pending: list[asyncio.Task] = []
 
     def get_parameter_bounds(
         self, transform: bool = False
@@ -545,16 +566,62 @@ class Experiment:
         )
         median = [p.fwt(p.dist.median()) for p in self.parameters]
         name2value = self.unpack_parameters(median)
-        self.logger.info(
-            "Running single initial evaluation with median parameter set (in serial)."
-        )
-        name2output = await self.async_eval(name2value)
+        name2output = self._quick_check(name2value)
+        full = name2output is None
+        if full:
+            self.logger.info(
+                "Running single initial evaluation with median parameter set (in serial)."
+            )
+            name2output = await self.async_eval(name2value)
         config = self._config | dict(parameters=par_info, runners=self.runners)
         self.recorder.start(config, self.row_metadata | name2value, name2output)
         if record:
-            with self.recorder.record(**name2value, **self.row_metadata) as r:
-                r.update(**name2output)
+            if full:
+                with self.recorder.record(**name2value, **self.row_metadata) as r:
+                    r.update(**name2output)
+            else:
+                # The full evaluation with the median parameter set runs together with
+                # the first evaluations instead of before them (await_pending).
+                self._pending.append(
+                    asyncio.create_task(
+                        self.async_eval(name2value, metadata=dict(self.row_metadata))
+                    )
+                )
         return name2output
+
+    def _quick_check(self, name2value: Mapping[str, float]) -> Optional[dict[str, Any]]:
+        """The runners' quick checks (:meth:`Runner.check`) in this process. Returns the
+        combined outputs, or ``None`` if a runner has no quick check or a check failed
+        (then a full evaluation runs first, as the check)."""
+        name2output: dict[str, Any] = {}
+        for runner in self.runners.values():
+            try:
+                output = runner.check(name2value)
+            except Exception as e:
+                self.logger.warning(
+                    f"Quick check of {runner.name} failed ({e});"
+                    " running a full evaluation to confirm."
+                )
+                return None
+            if output is None:
+                return None
+            name2output.update(output)
+        for transform in self.global_transforms:
+            transform(name2value, name2output)
+        self.logger.info("Quick check of the configuration passed.")
+        return name2output
+
+    async def await_pending(self) -> None:
+        """Wait for evaluations started by :meth:`start` (the full evaluation with the
+        median parameter set); raise its exception if it failed."""
+        pending, self._pending = self._pending, []
+        for task in pending:
+            try:
+                await task
+            except Exception as e:
+                raise Exception(
+                    f"The evaluation with the median parameter set failed: {e}"
+                ) from e
 
     def stop(self) -> None:
         if self.pool is not None:
@@ -578,24 +645,31 @@ class Experiment:
         return name2value
 
     async def async_eval(
-        self, values: Union[Mapping[str, float], Sequence[float]], **kwargs
+        self,
+        values: Union[Mapping[str, float], Sequence[float]],
+        metadata: Optional[Mapping[str, Any]] = None,
+        **kwargs,
     ) -> Mapping[str, Any]:
         """Evaluate the runners with the given parameter values
 
         Args:
             values: The parameter values to evaluate. This can be a dictionary
                 mapping parameter names to values or a sequence of parameter values.
+            metadata: the metadata recorded with the result (default: the current
+                ``row_metadata``)
             kwargs: extra arguments to pass to :meth:`RunnerPool.__call__`.
 
         Returns:
             A dictionary with the combined output of all runners.
         """
+        if metadata is None:
+            metadata = self.row_metadata
         name2value = (
             values if isinstance(values, Mapping) else self.unpack_parameters(values)
         )
         assert self.pool is not None
         self.logger.debug(f"Running parameter set {name2value}.")
-        with self.recorder.record(**name2value, **self.row_metadata, **kwargs) as r:
+        with self.recorder.record(**name2value, **metadata, **kwargs) as r:
             name2output = await self.pool(name2value, **kwargs)
             for transform in self.global_transforms:
                 transform(name2value, name2output)

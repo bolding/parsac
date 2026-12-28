@@ -76,6 +76,7 @@ class Optimization(core.Experiment):
             logger=self.logger.getChild("DE"),
             **kwargs,
         )
+        await self.await_pending()
         self.stop()
         return self.unpack_parameters(result)
 
@@ -84,6 +85,7 @@ class Optimization(core.Experiment):
     ) -> np.ndarray:
         """Calculate the log-likelihood of a parameter set."""
         results = await self.batch_eval(values, return_exceptions=True)
+        await self.await_pending()
         lnls = np.full(len(values), -np.inf, dtype=float)
         for i, r in enumerate(results):
             if isinstance(r, Exception):

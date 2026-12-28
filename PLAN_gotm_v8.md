@@ -108,8 +108,20 @@ workers, and 5 on 1 worker. The results are the same, bit for bit, on all roads.
   run with the other workers idle), to check the setup and learn the outputs. The bench's
   in-process road skipped that run; an in-process runner inside parsac would pay it too.
 - So for speed the executable road is as good as in-process, apart from parsac's start.
-  Worth doing on both roads: run that first evaluation together with the first batch
-  instead of before it (or make it optional).
+- **Done (2026-12-28):** parsac's start made cheap, on every road.
+  - The check is a short run (`Runner.check`; for GOTM one day of model time in a
+    temporary copy of the setup, in the main process). It shows that the configuration,
+    the input files and the output expressions work, and gives the outputs for the
+    database. If it fails, the full evaluation runs alone as before and gives the real
+    error (checked: missing input file, wrong expression; both stop before any other
+    run). The full evaluation with the median parameters, recorded by the optimisation
+    (generation −1), runs together with the first generation; its failure stops the
+    optimisation after that generation.
+  - mpi4py is imported only for distributed runs: importing it initialised MPI in every
+    worker of a local run (1.85 s each).
+  - Full year, 20 workers: 20 sets 9.0 s (was 17.4; in-process 6.9), 100 sets 36.2 s
+    (was 46.0; in-process 34.1). Distributed mode (MPI) checked with the ensemble
+    example.
 - GOTM's Python I/O costs 2.5× the Fortran I/O for this setup. `gotm.Columns` needs it,
   so batching is slower than single runs here; stepping columns together gains nothing
   in compute for a 1-D setup. So step 2 uses Fortran I/O (`python_io=False`). Step 3

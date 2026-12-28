@@ -14,6 +14,7 @@ import os
 import logging
 import datetime
 import shutil
+import tempfile
 
 import numpy as np
 import netCDF4
@@ -383,6 +384,7 @@ class Simulation(core.Runner):
         self.stop_time: datetime.datetime = gotm_yaml["time/stop"]
 
         self.parsed_yaml: dict[Path, util.YAMLFile] = {}
+        self.gotm_yaml = Path(_get_gotm_yaml(self.run_args[0]))
 
     def get_parameter(
         self,
@@ -550,6 +552,35 @@ class Simulation(core.Runner):
     def on_start(self) -> None:
         super().on_start()
         self.output2extractor.clear()
+
+    #: Model time simulated by the quick check (:meth:`check`).
+    check_duration = datetime.timedelta(days=1)
+
+    def check(self, name2value: Mapping[str, float]) -> Optional[Mapping[str, Any]]:
+        """A short GOTM run (:attr:`check_duration` of model time) with the given
+        parameter values, in a temporary copy of the setup: it shows that the
+        configuration, the input files and the output expressions work, and returns the
+        outputs (their values are those of the short run). Restart chains
+        (several ``args_per_run``) have no quick check (``None``)."""
+        if len(self.run_args) > 1:
+            return None
+        self.on_start()
+        try:
+            with tempfile.TemporaryDirectory(prefix="parsac_check_", dir=self.temp_dir) as tmp:
+                work_dir, _ = self.prepare_work_dir(Path(tmp) / "check")
+                yaml = self.parsed_yaml.get(self.gotm_yaml)
+                if yaml is None:
+                    yaml = util.YAMLFile(work_dir / self.gotm_yaml)
+                stop = min(self.stop_time, self.start_time + self.check_duration)
+                yaml["time/stop"] = stop  # a datetime: written unquoted, as GOTM needs
+                yaml.save()
+                return self(name2value, work_dir=work_dir)
+        finally:
+            # Nothing of the check stays: the extractors (interpolation weights on the
+            # short run's time axis) and the work directory are made again by the runs.
+            self.on_start()
+            self._last_work_dir = None
+            self.parsed_yaml.clear()
 
     def prepare_work_dir(self, work_dir: Optional[Path]) -> Tuple[Path, bool]:
         work_dir, new = super().prepare_work_dir(work_dir)
