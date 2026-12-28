@@ -101,8 +101,9 @@ workers, and 5 on 1 worker. The results are the same, bit for bit, on all roads.
   2 workers, 5.4 s against 1.1 s.
 - GOTM's Python I/O costs 2.5× the Fortran I/O for this setup. `gotm.Columns` needs it,
   so batching is slower than single runs here; stepping columns together gains nothing
-  in compute for a 1-D setup. So step 2 uses Fortran I/O (`python_io=False`), and step 3
-  waits until Python I/O is faster (asked of GOTM) or a member's cost is not in I/O.
+  in compute for a 1-D setup. So step 2 uses Fortran I/O (`python_io=False`). Step 3
+  waits for GOTM's Fortran I/O road in `gotm.Columns` (KB's decision, 2026-12-28; see
+  step 3).
 
 A runner on GOTM's Python package beside the executable one, with the same interface
 (`get_parameter`, `request_comparison`, `record_output`), so that a run script changes
@@ -150,8 +151,20 @@ GOTM's API is the shape parsac already has: parsac's `name2value` is
 
 ```python
 cols = gotm.Columns(base, overrides=[{path: value, ...} for each evaluation],
-                    output_ids=[f"_{id}" for id in ids], members_file="members.nc")
+                    output_ids=[f"_{id}" for id in ids], members_file="members.nc",
+                    fortran_io=True)
 ```
+
+**Fortran I/O (KB's decision, 2026-12-28; GOTM topic `v8/columns-fortran-io`, in
+progress):** on the Python road, batching is slower than single runs (the measurement
+under step 2). GOTM is adding `gotm.Columns(..., fortran_io=True)` (name may change). It
+drives the Fortran driver `gotm_columns`: each column has its own Fortran input
+readers, and the output is written in Fortran as **one file with a `column` dimension
+and an `id` variable**, with a way to read a member's column by id. No Python input or
+output components on that road (parsac needs none). Lakes come with it: hypsometry,
+water balance, streams and seepage per column (parsac also calibrates lakes). GOTM
+measures single runs against 1, 4 and 16 columns on the bench setup; step 3 starts when
+batching pays off.
 
 - A runner option groups the pending evaluations of a generation (optimisation) or a
   sample (sensitivity) into batches of columns. This needs parsac's pool to hand a
@@ -159,7 +172,8 @@ cols = gotm.Columns(base, overrides=[{path: value, ...} for each evaluation],
 - **Fallback:** a batch refused with `gotm.SharedSettingError` (e.g. a parameter that
   switches a method) runs its evaluations one by one; `.paths` names the settings.
   `fabm.yaml:` parameters raise `NotImplementedError` in GOTM for now (and FABM is not
-  in `gotm.Columns` yet): such jobs stay on single runs, or on the executable road.
+  in `gotm.Columns` yet; CVMix and seagrass neither, they wait for KB): such jobs stay on
+  single runs, or on the executable road.
 - **Reproducible members:** the members file stores the base YAML and the GOTM version
   once, and each evaluation's varied settings under its id. Today parsac's database keeps
   only the parameter values and a pickled `Simulation` with a relative setup path: no
@@ -168,8 +182,10 @@ cols = gotm.Columns(base, overrides=[{path: value, ...} for each evaluation],
   file's path in its `config` table. `gotm.member_config(file, id)` /
   `gotm.Columns.from_members(file, ids=[id])` then rerun any evaluation, e.g. the best
   of an optimisation.
-- **Results:** each column writes its own output (`output_id`), so `OutputExtractor`
-  works per evaluation as now.
+- **Results:** with `fortran_io` all columns of a batch share one output file. The
+  runner hands `OutputExtractor` a view of the file that selects the evaluation's column
+  (by its id) on every variable, so the expressions (`temp[:,-1]`, ...) and the
+  interpolation to observations work per evaluation as now.
 
 ### 4. Large ensembles and restart files
 
