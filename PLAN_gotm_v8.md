@@ -96,9 +96,20 @@ workers, and 5 on 1 worker. The results are the same, bit for bit, on all roads.
 | in-process `gotm.Simulation`, Python I/O (`python_io=True`) | 97 s | 11.5 s |
 | batched `gotm.Columns` (needs Python I/O) | 101 s | 11.5 s |
 
-- The in-process runner saves about 1.4 s per run (copying the setup, starting the
-  executable): 1.3× on one worker, 1.6× on 20. More for short runs: one month, 4 sets on
-  2 workers, 5.4 s against 1.1 s.
+- **Corrected (repeated on an idle orca):** the difference is a fixed cost, not a cost
+  per run. Full year, 20 workers: 20 sets (one round) 17.4 s against 7.0 s, 100 sets
+  46.0 s against 35.8 s, so every further round costs both roads the same (about 7.2 s).
+  One month, 1 worker: parsac 3.5 s for 1 set and 7.7 s for 10, in-process 0.5 s and
+  4.4 s: per run 0.46 s against 0.43 s. The `gotm` executable alone takes as long as the
+  in-process run (4.7 s against 4.6 s for a year); copying the setup, writing the YAML
+  and reading the output take about 0.1 s per run.
+- The fixed cost is parsac's start (`Experiment.start`): the worker pool starts, and one
+  evaluation at the median parameters runs **alone**, before all others (a whole model
+  run with the other workers idle), to check the setup and learn the outputs. The bench's
+  in-process road skipped that run; an in-process runner inside parsac would pay it too.
+- So for speed the executable road is as good as in-process, apart from parsac's start.
+  Worth doing on both roads: run that first evaluation together with the first batch
+  instead of before it (or make it optional).
 - GOTM's Python I/O costs 2.5× the Fortran I/O for this setup. `gotm.Columns` needs it,
   so batching is slower than single runs here; stepping columns together gains nothing
   in compute for a 1-D setup. So step 2 uses Fortran I/O (`python_io=False`). Step 3
