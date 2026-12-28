@@ -63,7 +63,7 @@ What is worth doing is using GOTM's Python package.
 *Done 2026-12-28 (commit on `feature/gotm-v8`): the example updated with
 `gotm-py update --gotm gotm` (note: `eq_state/method: jackett` became
 `equation_of_state/method: full_teos-10`, GOTM's mapping), `check_config_version`,
-README, CI (one Python, 3.12; GOTM `6655aae6` installed with pip; the private
+README, CI (one Python, 3.12; GOTM `0fef8147` installed with pip; the private
 gotm-model/gotm-v8 needs the secret `GOTM_V8_KEY`, without it the examples are skipped;
 `optimize_gotm.py --maxgen 2`), Python >= 3.10. The three examples run on orca with the
 full-year setup.*
@@ -127,6 +127,10 @@ workers, and 5 on 1 worker. The results are the same, bit for bit, on all roads.
   in compute for a 1-D setup. So step 2 uses Fortran I/O (`python_io=False`). Step 3
   waits for GOTM's Fortran I/O road in `gotm.Columns` (KB's decision, 2026-12-28; see
   step 3).
+- GOTM `0fef8147` (TODO 160) made the Python I/O road about twice as fast. Full year,
+  1 worker, results identical on all roads: single run with Fortran I/O 4.7 s, with Python
+  I/O 5.6 s (was 11.5), `gotm.Columns` with Python I/O 5.7 s (was 11.5), with Fortran
+  I/O 5.1 s. Fortran I/O stays the faster road.
 
 A runner on GOTM's Python package beside the executable one, with the same interface
 (`get_parameter`, `request_comparison`, `record_output`), so that a run script changes
