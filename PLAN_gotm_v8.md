@@ -63,7 +63,7 @@ What is worth doing is using GOTM's Python package.
 *Done 2026-12-28 (commit on `feature/gotm-v8`): the example updated with
 `gotm-py update --gotm gotm` (note: `eq_state/method: jackett` became
 `equation_of_state/method: full_teos-10`, GOTM's mapping), `check_config_version`,
-README, CI (one Python, 3.12; GOTM `c702bb0b` installed with pip; the private
+README, CI (one Python, 3.12; GOTM `d6ce324b` installed with pip; the private
 gotm-model/gotm-v8 needs the secret `GOTM_V8_KEY`, without it the examples are skipped;
 `optimize_gotm.py --maxgen 2`), Python >= 3.10. The three examples run on orca with the
 full-year setup.*
@@ -188,6 +188,14 @@ output components on that road (parsac needs none). Lakes come with it: hypsomet
 water balance, streams and seepage per column (parsac also calibrates lakes). GOTM
 measures single runs against 1, 4 and 16 columns on the bench setup; step 3 starts when
 batching pays off.
+
+**Measured on GOTM `d6ce324b` (`python_io=False`, orca, nns one year; results bit for
+bit the same):** per member on 1 worker, 16 members: single runs 4.54 s, one
+`gotm.Columns` with Fortran I/O 5.05 s. 100 members on 20 workers: parsac today 37.4 s,
+in-process single runs 33.4 s, batches of 5 columns 42.0 s. Batching 1-D columns gains
+no compute; it costs about 10 %. So batching is **not** a way to speed parsac up. It
+remains of use where one process must hold many members (e.g. a coupled or 3-D host),
+not for parsac's independent runs.
 
 - A runner option groups the pending evaluations of a generation (optimisation) or a
   sample (sensitivity) into batches of columns. This needs parsac's pool to hand a
