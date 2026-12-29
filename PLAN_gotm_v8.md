@@ -3,7 +3,7 @@
 *Branch `feature/gotm-v8` of bolding/parsac (forked from BoldingBruggeman/parsac),
 2026-12-28; revised for GOTM pre-v8 `67c366aa` the same day, and again for GOTM's
 TODO 155 (exact restarts) and TODO 156 (configuration per column), merged into pre-v8
-(`2f176320`). Plan only: no code changed yet.*
+(`2f176320`). Steps 1 and 2 (cheap start) are done; see the status below.*
 
 parsac drives GOTM through files: per run it copies the setup into a work folder, writes
 the parameter values into `gotm.yaml`, starts the Fortran executable (`gotm`, in a
@@ -13,6 +13,38 @@ subprocess) and reads the NetCDF output. Its runs are spread over workers by
 development is now. It has the same `gotm` executable, plus a Python package (`gotm`)
 that runs simulations in-process: `gotm.Simulation`, `gotm.Columns` (many columns in
 one process), `gotm.Ensemble`.
+
+## Status (2026-12-29): paused until GOTM v8 is released
+
+KB's decision: the main parsac work is done; the fine-tuning waits for the v8 release.
+
+**Done (tested with GOTM pre-v8 `0fef8147`, pushed):**
+- Step 1: parsac runs on pre-v8 through the `gotm` executable. A configuration older
+  than version 7 is refused with a hint to `gotm-py update`. CI installs GOTM from the
+  private repo with pip (deploy key, secret `GOTM_V8_KEY`), one Python (3.12), and runs
+  the examples with a short optimisation (`--maxgen 2`). The full optimisation runs
+  locally on orca (127 s, 231 runs).
+- Step 2, the part that gave the speed: a one-day check of the configuration replaces
+  the full serial run at the start (a failing check falls back to the full run, so a
+  wrong configuration still stops parsac with GOTM's error), and mpi4py is imported only
+  for MPI runs. Full year, 20 workers: 20 sets 9.0 s (was 17.4), 100 sets 36.2 s
+  (was 46.0); in-process GOTM would be 6.9 s and 34.1 s.
+- Measured: the executable costs the same per run as in-process GOTM; batching in
+  `gotm.Columns` gains nothing for 1-D columns; Python I/O is now 5.6 s against 4.7 s
+  for Fortran I/O per year.
+
+**Missing (after v8):**
+- Step 2, the rest: the in-process runner (`gotm.Simulation` in the workers, Fortran
+  I/O). Small gain (about 2 s per worker start plus the copy of the setup). KB: decide
+  after `fortran_io` (GOTM's TODO 159, `gotm_columns members.nc`) is settled.
+- Step 3: batches through `gotm.Columns` with Fortran I/O; useful mainly where many
+  short runs dominate.
+- Step 4: a member id per run in parsac's database, the configuration saved per member
+  (members.nc), restart file names per id (ensemble forecasting).
+- Step 5: offer the changes upstream (BoldingBruggeman/parsac).
+- GitHub Actions must be enabled on bolding/parsac (web UI) before CI runs.
+- In GOTM, waiting for KB: TODO 159; CVMix, seagrass and FABM in `gotm.Columns`; whole
+  columns on threads (only the turbulence runs on threads now).
 
 ## What was tried (pre-v8 `3d6844bb`, repeated on `67c366aa`)
 
