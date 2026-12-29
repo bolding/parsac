@@ -43,7 +43,7 @@ Reference documentation is available at https://parsac.readthedocs.io/
 Examples are included in the `examples` subdirectory.
 Those using the General Ocean Turbulence Model (GOTM) need GOTM pre-v8
 (branch `pre-v8` of gotm-model/gotm-v8, the development towards GOTM 8; tested with
-commit `0fef8147`). It is installed as a Python package that includes the `gotm`
+commit `a39822cf`). It is installed as a Python package that includes the `gotm`
 executable (Python 3.10 or later; gfortran, CMake and NetCDF-Fortran are needed to build it):
 
 ```
