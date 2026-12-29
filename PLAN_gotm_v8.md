@@ -18,7 +18,7 @@ one process), `gotm.Ensemble`.
 
 KB's decision: the main parsac work is done; the fine-tuning waits for the v8 release.
 
-**Done (tested with GOTM pre-v8 `62c4cdfe`):**
+**Done (tested with GOTM pre-v8 `593998b4`):**
 - Step 1: parsac runs on pre-v8 through the `gotm` executable. A configuration older
   than version 7 is refused with a hint to `gotm-py update`. CI installs GOTM from the
   private repo with pip (deploy key, secret `GOTM_V8_KEY`), one Python (3.12), and runs
@@ -49,6 +49,8 @@ KB's decision: the main parsac work is done; the fine-tuning waits for the v8 re
   mistake; parsac never batched, so it was not affected), the air-sea types shared. Full year,
   20 members, Fortran I/O, orca: 1 thread 101 s, 10 threads 30.7 s, 20 threads 36.3 s,
   against 9.0 s for parsac's 20 processes: processes stay faster for independent runs.
+  Repeated on `593998b4`: syncing the output only on close changes nothing; with output
+  off, 10 threads 13.8 s and 20 threads 13.1 s against 7.5 s for 20 processes.
   Waiting for KB: TODO 159; FABM in `gotm.Columns`;.
 
 ## What was tried (pre-v8 `3d6844bb`, repeated on `67c366aa`)
@@ -100,7 +102,7 @@ What is worth doing is using GOTM's Python package.
 *Done 2026-12-28 (commit on `feature/gotm-v8`): the example updated with
 `gotm-py update --gotm gotm` (note: `eq_state/method: jackett` became
 `equation_of_state/method: full_teos-10`, GOTM's mapping), `check_config_version`,
-README, CI (one Python, 3.12; GOTM `62c4cdfe` installed with pip; the private
+README, CI (one Python, 3.12; GOTM `593998b4` installed with pip; the private
 gotm-model/gotm-v8 needs the secret `GOTM_V8_KEY`, without it the examples are skipped;
 `optimize_gotm.py --maxgen 2`), Python >= 3.10. The three examples run on orca with the
 full-year setup.*
